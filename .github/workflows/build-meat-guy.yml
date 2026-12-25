@@ -1,4 +1,4 @@
-name: Build Meat Guy
+name: Build Meat Guy 1.4.0
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    name: Build NeoForge 1.21.1 mod
+    name: Build Meat Guy 1.4.0 NeoForge 1.21.1 mod
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SOURCE_ZIP="$GITHUB_WORKSPACE/meatguy-1_3_0-source.zip"
+          SOURCE_ZIP="$GITHUB_WORKSPACE/meatguy-1_4_0-source.zip"
           if [[ ! -f "$SOURCE_ZIP" ]]; then
             echo "::error::Expected source archive was not found: $SOURCE_ZIP"
             find "$GITHUB_WORKSPACE" -maxdepth 3 -type f -print
@@ -88,7 +88,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Meat-Guy-NeoForge-1.21.1
+          name: Meat-Guy-NeoForge-1.21.1-v1.4.0
           path: dist/*.jar
           if-no-files-found: error
           retention-days: 14
