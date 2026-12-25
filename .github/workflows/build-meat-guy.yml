@@ -1,0 +1,103 @@
+name: Build Meat Guy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build NeoForge 1.21.1 mod
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Extract source ZIP and locate Gradle project
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_ZIP="$GITHUB_WORKSPACE/meatguy-1_3_0-source.zip"
+          if [[ ! -f "$SOURCE_ZIP" ]]; then
+            echo "::error::Expected source archive was not found: $SOURCE_ZIP"
+            find "$GITHUB_WORKSPACE" -maxdepth 3 -type f -print
+            exit 1
+          fi
+          EXTRACT_DIR="$RUNNER_TEMP/meat-guy-source"
+          mkdir -p "$EXTRACT_DIR"
+          unzip -q "$SOURCE_ZIP" -d "$EXTRACT_DIR"
+          BUILD_FILE="$(find "$EXTRACT_DIR" -type f \( -name build.gradle -o -name build.gradle.kts \) -not -path '*/.gradle/*' | sort | head -n 1)"
+          if [[ -z "$BUILD_FILE" ]]; then
+            echo "::error::No build.gradle or build.gradle.kts was found in the source ZIP."
+            find "$EXTRACT_DIR" -maxdepth 4 -type f -print
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$BUILD_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found Gradle project at: $PROJECT_DIR"
+          echo "Build file: $BUILD_FILE"
+          find "$PROJECT_DIR" -maxdepth 3 -type f \( -name gradlew -o -name gradle-wrapper.properties -o -name settings.gradle -o -name settings.gradle.kts \) -print
+
+      - name: Build with Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          if [[ -f ./gradlew ]]; then
+            chmod +x ./gradlew
+            ./gradlew --no-daemon --stacktrace --console=plain build 2>&1 | tee "$GITHUB_WORKSPACE/gradle-build.log"
+          else
+            echo "No Gradle wrapper was included; using Gradle 8.10.2."
+            DIST_DIR="$RUNNER_TEMP/gradle-dist"
+            mkdir -p "$DIST_DIR"
+            curl -fsSL https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+            unzip -q "$RUNNER_TEMP/gradle.zip" -d "$DIST_DIR"
+            "$DIST_DIR/gradle-8.10.2/bin/gradle" --no-daemon --stacktrace --console=plain build 2>&1 | tee "$GITHUB_WORKSPACE/gradle-build.log"
+          fi
+
+      - name: Collect mod JAR
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          JAR_LIST="$RUNNER_TEMP/jars-found.txt"
+          find "$PROJECT_DIR" -type f -path '*/build/libs/*.jar' ! -iname '*-sources.jar' ! -iname '*-javadoc.jar' -print > "$JAR_LIST"
+          if [[ ! -s "$JAR_LIST" ]]; then
+            echo "::error::Gradle completed but no JAR was found under build/libs."
+            find "$PROJECT_DIR" -type f -name '*.jar' -print
+            exit 1
+          fi
+          while IFS= read -r jar; do
+            cp "$jar" "$GITHUB_WORKSPACE/dist/"
+            echo "Collected: $jar"
+          done < "$JAR_LIST"
+          ls -lh "$GITHUB_WORKSPACE/dist"
+
+      - name: Upload built JAR
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Meat-Guy-NeoForge-1.21.1
+          path: dist/*.jar
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Gradle build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Meat-Guy-build-log
+          path: gradle-build.log
+          if-no-files-found: ignore
+          retention-days: 7
